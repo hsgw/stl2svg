@@ -1,6 +1,21 @@
 const $ = id => document.getElementById(id);
-const controls = ['levels','angle','elevation','width','smooth'];
+const controls = ['levels','angle','elevation','width','smooth','crease'];
 let triangles = [], filename = '3DBenchy', svgText = '', timer, frame;
+const settingsKey = 'stl2svg.settings.v1';
+const checkboxSettings = ['contour','outline','hidden'];
+function saveSettings(){
+  const settings={};for(const id of controls)settings[id]=$(id).value;for(const id of checkboxSettings)settings[id]=$(id).checked;
+  try{localStorage.setItem(settingsKey,JSON.stringify(settings))}catch(error){console.warn('設定を保存できませんでした',error)}
+}
+function restoreSettings(){
+  try{
+    const settings=JSON.parse(localStorage.getItem(settingsKey)||'{}');if(!settings||typeof settings!=='object')return;
+    for(const id of controls){const input=$(id),value=Number(settings[id]);if(settings[id]!==undefined && Number.isFinite(value))input.value=Math.max(Number(input.min),Math.min(Number(input.max),value))}
+    for(const id of checkboxSettings)if(typeof settings[id]==='boolean')$(id).checked=settings[id];
+    $('levels').disabled=!$('contour').checked;
+  }catch(error){console.warn('保存した設定を復元できませんでした',error)}
+}
+
 function parseSTL(buffer){let view=new DataView(buffer), arr=[];if(buffer.byteLength>=84){let count=view.getUint32(80,true);if(84+count*50===buffer.byteLength){for(let i=0;i<count;i++){let p=84+i*50+12,t=[];for(let j=0;j<3;j++)t.push([view.getFloat32(p+j*12,true),view.getFloat32(p+j*12+4,true),view.getFloat32(p+j*12+8,true)]);arr.push(t)}return arr}}let text=new TextDecoder().decode(buffer), re=/vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g, match, vertices=[];while((match=re.exec(text)))vertices.push([+match[1],+match[2],+match[3]]);for(let i=0;i+2<vertices.length;i+=3)arr.push(vertices.slice(i,i+3));return arr}
 function simplify(points, tolerance) {
   if(tolerance<=0 || points.length<3) return points;
@@ -12,11 +27,11 @@ function simplify(points, tolerance) {
   }
   return points.filter((_,i)=>keep[i]);
 }
-function render(fast=false){if(!triangles.length)return;let levels=fast ? Math.min(+$('levels').value, 20) : +$('levels').value, az=+$('angle').value*Math.PI/180, el=+$('elevation').value*Math.PI/180, stroke=+$('width').value;controls.forEach(id=>$(id+'Out').textContent=$(id).value+(id==='angle'||id==='elevation'?'°':''));$('caption').textContent=+$('levels').value+' LAYERS';let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const t of triangles)for(const p of t)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k])}let center=lo.map((v,k)=>(v+hi[k])/2), height=hi[2]-lo[2];if(!height){$('status').textContent='高さのあるモデルが必要です';return}const project=p=>{let x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2],h=x*Math.sin(az)+y*Math.cos(az);return [x*Math.cos(az)-y*Math.sin(az), z*Math.cos(el)-h*Math.sin(el),h*Math.cos(el)+z*Math.sin(el)]};let pts=triangles.map(t=>t.map(project)), minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;for(const t of pts)for(const p of t){minx=Math.min(minx,p[0]);maxx=Math.max(maxx,p[0]);miny=Math.min(miny,p[1]);maxy=Math.max(maxy,p[1])}let scale=825/Math.max(Math.hypot(...lo.map((v,k)=>hi[k]-v)),1e-10), transform=p=>[p[0]*scale+500,500-p[1]*scale,p[2]];pts=pts.map(t=>t.map(transform));
+function render(fast=false){if(!triangles.length)return;let levels=fast ? Math.min(+$('levels').value, 20) : +$('levels').value, az=+$('angle').value*Math.PI/180, el=+$('elevation').value*Math.PI/180, stroke=+$('width').value;controls.forEach(id=>$(id+'Out').textContent=$(id).value+(id==='angle'||id==='elevation'||id==='crease'?'°':''));$('caption').textContent=+$('levels').value+' LAYERS';let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const t of triangles)for(const p of t)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k])}let center=lo.map((v,k)=>(v+hi[k])/2), height=hi[2]-lo[2];if(!height){$('status').textContent='高さのあるモデルが必要です';return}const project=p=>{let x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2],h=x*Math.sin(az)+y*Math.cos(az);return [y*Math.sin(az)-x*Math.cos(az), z*Math.cos(el)-h*Math.sin(el),h*Math.cos(el)+z*Math.sin(el)]};let pts=triangles.map(t=>t.map(project)), minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;for(const t of pts)for(const p of t){minx=Math.min(minx,p[0]);maxx=Math.max(maxx,p[0]);miny=Math.min(miny,p[1]);maxy=Math.max(maxy,p[1])}let scale=825/Math.max(Math.hypot(...lo.map((v,k)=>hi[k]-v)),1e-10), transform=p=>[p[0]*scale+500,500-p[1]*scale,p[2]];pts=pts.map(t=>t.map(transform));
 // A small depth buffer removes portions of contour lines hidden by the mesh.
 const N=fast ? 150 : 500, pixel=1000/N, depth=new Float32Array(N*N);depth.fill(-Infinity);if($('hidden').checked || $('outline').checked){for(const t of pts){let [a,b,c]=t, ax=a[0]/pixel,ay=a[1]/pixel,bx=b[0]/pixel,by=b[1]/pixel,cx=c[0]/pixel,cy=c[1]/pixel, den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-8)continue;let xmin=Math.max(0,Math.floor(Math.min(ax,bx,cx))),xmax=Math.min(N-1,Math.ceil(Math.max(ax,bx,cx))),ymin=Math.max(0,Math.floor(Math.min(ay,by,cy))),ymax=Math.min(N-1,Math.ceil(Math.max(ay,by,cy)));for(let y=ymin;y<=ymax;y++)for(let x=xmin;x<=xmax;x++){let u=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/den,v=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/den,w=1-u-v;if(u>=0&&v>=0&&w>=0){let d=u*a[2]+v*b[2]+w*c[2],idx=y*N+x;if(d>depth[idx])depth[idx]=d}}}}
 let paths=[], count=0, tolerance=Math.max(hi[0]-lo[0],hi[1]-lo[1],height)*.012;
-for(let l=1;l<=levels;l++){
+for(let l=1;$('contour').checked && l<=levels;l++){
   const z=lo[2]+height*l/(levels+1), segments=[];
   for(const t of triangles){
     const cross=[];
@@ -85,16 +100,24 @@ if ($('outline').checked) {
     let sharp=false;
     for(let i=0;i<edge.normals.length && !sharp;i++) for(let j=i+1;j<edge.normals.length;j++) {
       const a=edge.normals[i],b=edge.normals[j];
-      // Ignore coplanar triangles, including those with inconsistent winding.
-      if(Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]) < Math.cos(Math.PI/6)) {sharp=true;break}
+      // Detect gentler creases while ignoring coplanar triangles with inconsistent winding.
+      if(Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]) <= Math.cos(+$('crease').value*Math.PI/180) + 1e-7) {sharp=true;break}
     }
     if(edge.faces>1 && !(edge.positive && edge.negative) && !sharp) continue;
     const a=edge.a,b=edge.b,steps=Math.max  (1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/(fast?10:3)));
     let active=false,d='',last;
-    for(let j=0;j<=steps;j++){
-      const f=j/steps,x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f,dep=a[2]+(b[2]-a[2])*f;
+    const point=f=>[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
+    for(let j=0;j<steps;j++){
+      const f=(j+.5)/steps,[x,y]=point(f),dep=a[2]+(b[2]-a[2])*f;
       const ix=Math.max(0,Math.min(N-1,Math.round(x/pixel))),iy=Math.max(0,Math.min(N-1,Math.round(y/pixel)));
-      if(dep>=depth[iy*N+ix]-tolerance){if(!active)d+='M'+x.toFixed(1)+' '+y.toFixed(1);last=[x,y];active=true}else if(active){d+='L'+last[0].toFixed(1)+' '+last[1].toFixed(1);active=false;}
+      // At raster cell boundaries, a neighboring sample may belong to the edge's own face.
+      let visible=false,covered=false;
+      for(let dy=-1;dy<=1&&!visible;dy++)for(let dx=-1;dx<=1;dx++){
+        const nx=ix+dx,ny=iy+dy;if(nx<0||ny<0||nx>=N||ny>=N)continue;
+        const sample=depth[ny*N+nx];if(sample!==-Infinity){covered=true;if(dep>=sample-tolerance){visible=true;break}} 
+      }
+      if(visible || !covered){if(!active){const p=point(j/steps);d+='M'+p[0].toFixed(1)+' '+p[1].toFixed(1)}last=point((j+1)/steps);active=true}
+      else if(active){d+='L'+last[0].toFixed(1)+' '+last[1].toFixed(1);active=false}
     }
     if(active)d+='L'+last[0].toFixed(1)+' '+last[1].toFixed(1);
     if(d) paths.push(d);
@@ -122,7 +145,7 @@ svgText=`<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBo
 let worker, revision=0, busy=false, pending=null, preview;
 function createWorker(){
   if(worker)worker.terminate();busy=false;pending=null;
-  const source=`let triangles=[],svgText='';const controls=['levels','angle','elevation','width','smooth'];let elements={};const $=id=>elements[id]||(elements[id]={});${parseSTL.toString()}
+  const source=`let triangles=[],svgText='';const controls=['levels','angle','elevation','width','smooth','crease'];let elements={};const $=id=>elements[id]||(elements[id]={});${parseSTL.toString()}
 ${simplify.toString()}
 ${render.toString()}
 onmessage=e=>{const m=e.data;if(m.type==='model'){triangles=parseSTL(m.buffer);postMessage({type:'ready'});return}if(m.type==='render'){elements={};for(const [id,value] of Object.entries(m.values))elements[id]={value,checked:value};try{render(false);postMessage({type:'result',id:m.id,svg:svgText,status:$('status').textContent})}catch(error){postMessage({type:'error',id:m.id,message:String(error)})}}}`;
@@ -132,14 +155,14 @@ onmessage=e=>{const m=e.data;if(m.type==='model'){triangles=parseSTL(m.buffer);p
 }
 function dispatch(){if(!worker||busy||!pending)return;busy=true;const task=pending;pending=null;worker.postMessage(task)}
 function schedule(fast=false){
-  clearTimeout(timer);revision++;const id=revision;
-  controls.forEach(name=>$(name+'Out').textContent=$(name).value+(['angle','elevation'].includes(name)?'°':''));$('caption').textContent=$('levels').value+' LAYERS';$('count').textContent=$('levels').value+' LEVELS';$('status').textContent=fast?'プレビュー中':'計算中…';$('render-indicator').hidden=fast;$('download').disabled=true;$('copy').disabled=true;
+  saveSettings();clearTimeout(timer);revision++;const id=revision;
+  controls.forEach(name=>$(name+'Out').textContent=$(name).value+(['angle','elevation','crease'].includes(name)?'°':''));$('caption').textContent=$('levels').value+' LAYERS';$('count').textContent=$('levels').value+' LEVELS';$('status').textContent=fast?'プレビュー中':'計算中…';$('render-indicator').hidden=fast;$('download').disabled=true;$('copy').disabled=true;
   if(frame)cancelAnimationFrame(frame);
-  frame=requestAnimationFrame(()=>{frame=null;if(preview)preview.show(+$('angle').value,+$('elevation').value,$('hidden').checked)});
+  frame=requestAnimationFrame(()=>{frame=null;if(preview)preview.show(+$('angle').value,+$('elevation').value,$('hidden').checked,+$('crease').value)});
   if(fast){pending=null;return}
-  const values={};for(const name of controls)values[name]=$(name).value;values.hidden=$('hidden').checked;values.outline=$('outline').checked;
+  const values={};for(const name of controls)values[name]=$(name).value;values.hidden=$('hidden').checked;values.outline=$('outline').checked;values.contour=$('contour').checked;
   timer=setTimeout(()=>{pending={type:'render',id,values};dispatch()},30);
 }
 function setModel(buffer,parsed){triangles=parsed;preview.setModel(triangles,+$('levels').value);createWorker();worker.postMessage({type:'model',buffer},[buffer]);schedule()}
 async function load(file){if(!file)return;try{let data=await file.arrayBuffer(), parsed=parseSTL(data);if(!parsed.length||parsed.some(t=>t.some(p=>p.some(v=>!Number.isFinite(v)))))throw Error('STLを読み取れません');filename=file.name.replace(/\.stl$/i,'');$('modelName').textContent=file.name;$('fileinfo').textContent=file.name+' · '+parsed.length.toLocaleString()+' triangles';setModel(data,parsed)}catch(e){$('status').textContent='読み込みエラー';alert('STLファイルを読み込めませんでした。ファイルの形式を確認してください。')}}
-$('file').addEventListener('change',e=>load(e.target.files[0]));let drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>load(e.dataTransfer.files[0]));controls.forEach(id=>$(id).addEventListener('input',()=>{if(id==='levels')preview.setLevels(+$('levels').value);schedule()}));$('hidden').addEventListener('change',()=>schedule());$('outline').addEventListener('change',()=>schedule());document.querySelectorAll('[data-angle]').forEach(button=>button.addEventListener('click',()=>{$('angle').value=button.dataset.angle;$('elevation').value=button.dataset.elevation;schedule()}));$('copy').addEventListener('click',async()=>{if(!svgText)return;try{await navigator.clipboard.writeText(svgText);$('export-message').textContent='SVGをクリップボードにコピーしました'}catch(e){$('export-message').textContent='コピーできませんでした。ダウンロードをご利用ください'}});$('reset').addEventListener('click',()=>{$('angle').value=-35;$('elevation').value=20;schedule()});$('download').addEventListener('click',()=>{if(!svgText)return;let url=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'})),a=document.createElement('a');a.href=url;a.download=filename+'-contours.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});let drag=null;$('preview').addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,a:+$('angle').value,e:+$('elevation').value};$('preview').setPointerCapture(e.pointerId)});$('preview').addEventListener('pointermove',e=>{if(!drag)return;$('angle').value=Math.max(-180,Math.min(180,drag.a+(e.clientX-drag.x)*.5));$('elevation').value=Math.max(-90,Math.min(90,drag.e+(e.clientY-drag.y)*.4));schedule(true)});function endDrag(){if(!drag)return;drag=null;schedule()}$('preview').addEventListener('pointerup',endDrag);$('preview').addEventListener('pointercancel',endDrag);const defaultBytes=Uint8Array.from(atob(DEFAULT_STL_BASE64),c=>c.charCodeAt(0));preview=new InteractivePreview($('preview'));const initial=parseSTL(defaultBytes.buffer);$('fileinfo').textContent='3DBenchy · '+initial.length.toLocaleString()+' triangles';setModel(defaultBytes.buffer,initial);
+$('file').addEventListener('change',e=>load(e.target.files[0]));let drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>load(e.dataTransfer.files[0]));controls.forEach(id=>$(id).addEventListener('input',()=>{schedule()}));$('hidden').addEventListener('change',()=>schedule());$('contour').addEventListener('change',()=>{ $('levels').disabled=!$('contour').checked; schedule() });$('outline').addEventListener('change',()=>schedule());document.querySelectorAll('[data-angle]').forEach(button=>button.addEventListener('click',()=>{$('angle').value=button.dataset.angle;$('elevation').value=button.dataset.elevation;schedule()}));$('copy').addEventListener('click',async()=>{if(!svgText)return;try{await navigator.clipboard.writeText(svgText);$('export-message').textContent='SVGをクリップボードにコピーしました'}catch(e){$('export-message').textContent='コピーできませんでした。ダウンロードをご利用ください'}});$('reset').addEventListener('click',()=>{$('angle').value=-35;$('elevation').value=20;schedule()});$('download').addEventListener('click',()=>{if(!svgText)return;let url=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'})),a=document.createElement('a');a.href=url;a.download=filename+'-contours.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});let drag=null;$('preview').addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,a:+$('angle').value,e:+$('elevation').value};$('preview').setPointerCapture(e.pointerId)});$('preview').addEventListener('pointermove',e=>{if(!drag)return;const angle=drag.a+(e.clientX-drag.x)*.5;$('angle').value=((angle+180)%360+360)%360-180;$('elevation').value=Math.max(-90,Math.min(90,drag.e+(e.clientY-drag.y)*.4));schedule(true)});function endDrag(){if(!drag)return;drag=null;schedule()}$('preview').addEventListener('pointerup',endDrag);$('preview').addEventListener('pointercancel',endDrag);restoreSettings();const defaultBytes=Uint8Array.from(atob(DEFAULT_STL_BASE64),c=>c.charCodeAt(0));preview=new InteractivePreview($('preview'));const initial=parseSTL(defaultBytes.buffer);$('fileinfo').textContent='3DBenchy · '+initial.length.toLocaleString()+' triangles';setModel(defaultBytes.buffer,initial);
