@@ -31,3 +31,18 @@
 .mode-check{margin:0 0 10px}
 
 .control-header{display:flex;align-items:center;margin-bottom:5px;gap:3px}.control-header label{margin:0;flex:1}.number-input{width:64px;border:1px solid #ccc;border-radius:2px;padding:3px 4px;text-align:right;font:inherit;font-size:12px;color:#333}.number-input:disabled{opacity:.5}.unit{font-size:11px;color:#666}
+
+.batch-section>label,.batch-grid label{font-size:11px;color:#555}.batch-section select,.batch-grid input{display:block;width:100%;margin-top:4px;padding:5px;border:1px solid #ccc;background:white;font:inherit;font-size:12px}.batch-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.batch-section button{width:100%;padding:9px;border:1px solid #777;background:#fff;font-size:12px}.batch-section button+button{margin-top:6px}.batch-section button[hidden]{display:none}.batch-section button:disabled{opacity:.5}.batch-section p{font-size:11px;color:#666;line-height:1.5;margin:7px 0 0}
+
+.batch-section{border-top:1px solid #ddd;padding:10px 0}.batch-section summary{font-size:14px;font-weight:700;cursor:pointer}.batch-section[open] summary{margin-bottom:12px}
+
+/* Op-art controls share the existing sidebar control styles. */
+#generationMode{display:block;width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:2px;background:#fff;color:#333;font:inherit;font-size:12px}
+#opControls{margin-top:16px}
+#opControls[hidden]{display:none}
+#opControls .control-header label{font-size:12px;margin-bottom:0}
+#opControls .unit{min-width:18px;text-align:right}
+.op-hint{font-size:11px;color:#777;line-height:1.6;margin:10px 0}
+#opActual{padding:8px;background:#f5f5f5;border:1px solid #ddd;color:#555}
+.op-height-preview{margin-top:14px}
+#opHeight{display:block;width:100%;height:auto;border:1px solid #ddd}

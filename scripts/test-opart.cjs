@@ -1,0 +1,6 @@
+const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');const {generateOpArt}=require('../opart.js');
+const context={};vm.createContext(context);vm.runInContext(fs.readFileSync('default-model.js','utf8')+';this.bytes=Uint8Array.from(atob(DEFAULT_STL_BASE64),c=>c.charCodeAt(0))',Object.assign(context,{atob:s=>Buffer.from(s,'base64').toString('binary')}));
+const b=Buffer.from(context.bytes),mesh=[];for(let i=0;i<b.readUInt32LE(80);i++){let p=84+i*50+12;mesh.push([0,1,2].map(j=>[0,1,2].map(k=>b.readFloatLE(p+j*12+k*4))))}
+const o={w:91,h:55,margin:4,stroke:.3,spacing:.8,amplitude:5,smooth:8,roll:0,scale:1,x:0,y:0,az:-35,el:20,invert:false};
+for(const invert of [false,true]){const r=generateOpArt(mesh,{...o,invert});assert(r.amplitude>0&&r.amplitude<=5);const paths=[...r.svg.matchAll(/d="(M[^"]+)"/g)].map(m=>[...m[1].matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(p=>[+p[1]*25.4/72,+p[2]*25.4/72]));assert(paths.length>50);for(let j=0;j<paths.length;j++)for(let i=0;i<paths[j].length;i++){const [x,y]=paths[j][i];assert(x>=4.149&&x<=86.851&&y>=4.149&&y<=50.851);if(j)assert(y-paths[j-1][i][1]>=.299)}if(!invert)fs.writeFileSync('opart-preview.svg',r.svg);console.log('Benchy',invert?'inverted':'normal',paths.length,'paths, amplitude',r.amplitude)}
+assert.throws(()=>generateOpArt(mesh,{...o,spacing:.2}));

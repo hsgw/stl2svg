@@ -1,0 +1,17 @@
+const opPanel=document.createElement('section');
+opPanel.innerHTML='<div class="section-title"><h2>生成モード</h2></div><select id="generationMode"><option value="classic">従来の線画</option><option value="opart">オプアート</option></select><div id="opControls" hidden></div>';
+const commonSection=$('angle').closest('section');
+commonSection.after(opPanel);
+const opFields={w:['用紙幅 mm',91,10,500,1],h:['用紙高さ mm',55,10,500,1],margin:['余白 mm',4,0,100,.1],stroke:['線幅 mm',.3,.05,3,.05],spacing:['線間隔 mm',.8,.1,10,.1],amplitude:['変位量 mm',5,0,50,.1],smooth:['滑らかさ（反復数）',8,0,40,1],roll:['モデルの面内回転 °',0,-180,180,1],scale:['モデル倍率',1,.1,5,.1],x:['左右位置 mm',0,-250,250,1],y:['上下位置 mm',0,-250,250,1]};
+for(const [key,[label,value,min,max,step]] of Object.entries(opFields)){
+ const title=label.replace(/ (mm|°)$/,''),unit=label.endsWith('mm')?'mm':label.endsWith('°')?'°':'';
+ $('opControls').insertAdjacentHTML('beforeend',`<div class="control"><div class="control-header"><label for="op-${key}-range">${title}</label><input class="number-input" aria-label="${title}の数値" id="op-${key}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"><span class="unit">${unit}</span></div><input id="op-${key}-range" type="range" value="${value}" min="${min}" max="${max}" step="${step}"></div>`);
+ $('op-'+key+'-range').addEventListener('input',event=>{$('op-'+key).value=event.target.value});
+ $('op-'+key).addEventListener('input',event=>{if(Number.isFinite(event.target.valueAsNumber))$('op-'+key+'-range').value=event.target.value});
+}
+$('opControls').insertAdjacentHTML('beforeend','<p class="op-hint">投影方向は共通設定の水平角度・仰角で指定します。</p><label class="check"><input id="opInvert" type="checkbox"><span>高さを反転</span></label><p id="opActual" class="op-hint" role="status"></p><div class="op-height-preview"><p class="op-hint">高さマップ（白ほど高い）</p><canvas id="opHeight"></canvas></div>');
+function renderOpArt(){try{const o={};for(const [key,,] of Object.entries(opFields)){const input=$('op-'+key),v=input.valueAsNumber;if(!Number.isFinite(v)||v<+input.min||v>+input.max)throw Error('設定値を範囲内で入力してください');o[key]=v}o.az=+$('angle').value;o.el=+$('elevation').value;o.invert=$('opInvert').checked;const result=generateOpArt(triangles,o);svgText=result.svg;$('preview').innerHTML=svgText;if(preview.canvas)$('preview').appendChild(preview.canvas);preview.hide();const canvas=$('opHeight');canvas.width=result.nx;canvas.height=result.ny;const ctx=canvas.getContext('2d'),data=ctx.createImageData(result.nx,result.ny);result.map.forEach((h,i)=>{data.data[i*4]=data.data[i*4+1]=data.data[i*4+2]=Math.round(h*255);data.data[i*4+3]=255});ctx.putImageData(data,0,0);$('opActual').textContent=`実際の変位量: ${result.amplitude.toFixed(3)} mm / 指定 ${o.amplitude} mm`;$('download').disabled=$('copy').disabled=false;$('render-indicator').hidden=true}catch(error){$('opActual').textContent=error.message;$('download').disabled=$('copy').disabled=true}}
+const classicSchedule=schedule;
+schedule=function(fast=false){if($('generationMode').value!=='opart')return classicSchedule(fast);clearTimeout(timer);revision++;pending=null;if(frame)cancelAnimationFrame(frame);$('download').disabled=$('copy').disabled=true;timer=setTimeout(renderOpArt,80)};
+$('generationMode').onchange=()=>{const active=$('generationMode').value==='opart';$('opControls').hidden=!active;document.querySelector('.batch-section').hidden=active;schedule()};
+$('opControls').addEventListener('input',()=>schedule());
