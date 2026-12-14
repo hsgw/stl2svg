@@ -46,3 +46,7 @@
 #opActual{padding:8px;background:#f5f5f5;border:1px solid #ddd;color:#555}
 .op-height-preview{margin-top:14px}
 #opHeight{display:block;width:100%;height:auto;border:1px solid #ddd}
+header{gap:16px}
+.header-meta{display:flex;align-items:center;gap:12px;font-size:12px;color:#777}
+.header-meta a{color:#555;text-decoration:none}
+.header-meta a:hover{color:#222;text-decoration:underline}
